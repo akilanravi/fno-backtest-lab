@@ -20,7 +20,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, code, body): b = body if isinstance(body, bytes) else json.dumps(body).encode(); self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        x = (END + timedelta(days=12)).isoformat(); rows = ["SEM_EXM_EXCH_ID,SEM_SMST_SECURITY_ID,SEM_INSTRUMENT_NAME,SEM_TRADING_SYMBOL,SEM_LOT_UNITS,SEM_CUSTOM_SYMBOL,SEM_EXPIRY_DATE,SEM_SERIES,SM_SYMBOL_NAME", "NSE,13,INDEX,NIFTY,1,Nifty 50,,,NIFTY", "NSE,29,INDEX,NIFTY IT,1,Nifty IT,,,NIFTY IT", "NSE,2885,EQUITY,RELIANCE,1,Reliance,,EQ,RELIANCE", f"NSE,1,OPTIDX,NIFTY-Jan2027-25000-CE,65,,{x} 14:30:00,,NIFTY", f"NSE,2,OPTSTK,RELIANCE-Jan2027-1400-CE,500,,{x} 14:30:00,,RELIANCE"]; self.send(200, "\n".join(rows).encode())
+        x = (END + timedelta(days=12)).isoformat(); rows = ["SEM_EXM_EXCH_ID,SEM_SMST_SECURITY_ID,SEM_INSTRUMENT_NAME,SEM_TRADING_SYMBOL,SEM_LOT_UNITS,SEM_CUSTOM_SYMBOL,SEM_EXPIRY_DATE,SEM_SERIES,SM_SYMBOL_NAME", "NSE,13,INDEX,NIFTY,1,Nifty 50,,,NIFTY", "NSE,29,INDEX,NIFTY IT,1,Nifty IT,,,NIFTY IT", "NSE,2885,EQUITY,RELIANCE,1,Reliance,,EQ,RELIANCE", f"NSE,1,OPTIDX,NIFTY-Jan2027-25000-CE,65,,{x} 14:30:00,,NIFTY", f"NSE,2,OPTSTK,RELIANCE-Jan2027-1400-CE,500,,{x} 14:30:00,,RELIANCE", f"BSE,3,OPTSTK,RELIANCE-Jan2027-1400-CE,77,,{(END + timedelta(days=5)).isoformat()} 14:30:00,,RELIANCE"]; self.send(200, "\n".join(rows).encode())
     def do_POST(self):
         q = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); N[0] += 1; LOG.append((self.path, q))
         if DEAD[0]: return self.send(401, {"errorCode": "DH-901", "errorMessage": "Invalid token"})
@@ -44,7 +44,7 @@ try:
     DEAD[0] = True; r = go(); assert r.returncode == 1 and "token" in r.stdout.lower(), "a dead token must be reported"; DEAD[0] = False
     r = go(); assert r.returncode == 0, "run failed"
     m = json.loads((tmp / "manifest.json").read_text()); print([(s["s"], s["type"], s["base"], s["lot"], s["days"], (s.get("opt") or {}).get("days"), len((s.get("opt") or {}).get("series", []))) for s in m["symbols"]])
-    by = {s["s"]: s for s in m["symbols"]}; assert by["NIFTY"]["lot"] == 65 and len(by["NIFTY"]["opt"]["series"]) == 14 and len(by["RELIANCE"]["opt"]["series"]) == 6 and by["NIFTYIT"]["type"] == "sector"
+    by = {s["s"]: s for s in m["symbols"]}; assert by["RELIANCE"]["lot"] == 500 and not any(x == (END + timedelta(days=5)).isoformat() for x in m["expiry"]["MONTH"]), "BSE stock options must be ignored"; assert by["NIFTY"]["lot"] == 65 and len(by["NIFTY"]["opt"]["series"]) == 14 and len(by["RELIANCE"]["opt"]["series"]) == 6 and by["NIFTYIT"]["type"] == "sector"
     _, c = codec.load_candles(tmp / "c/NIFTY.bin"); want = [t // 60 for t in minutes(datetime.fromtimestamp(c["t"][0] * 60, IST).date(), datetime.fromtimestamp(c["t"][-1] * 60, IST).date())]; assert list(c["t"]) == want, "missing candles"; assert by["NIFTY"]["opt"]["days"] == by["NIFTY"]["days"], "missing option days"
     first = N[0]; r = go(); assert N[0] - first < 30, "a second run must only ask for what is missing"
     js = r"""

@@ -119,7 +119,7 @@ def universe(text):
             x = r.get("SEM_EXPIRY_DATE", "")[:10]
             if not m or x < today: continue
             n = m[1]
-            if "TEST" in n: continue
+            if "TEST" in n or (ex == "BSE") != (n in ("SENSEX", "BANKEX", "SENSEX50")): continue          # stock options of NSE only: BSE lists the same names with other expiry days
             exp.setdefault(n, set()).add(x)
             old = lots.get(n)
             if old is None or x < old[0]: lots[n] = (x, int(float(r.get("SEM_LOT_UNITS") or 0)), kind)
