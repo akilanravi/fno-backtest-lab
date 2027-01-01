@@ -35,7 +35,7 @@ FX.shortRules = s => s.mirror ? s.long.map(FX.mirror) : s.short;
 class View {
   constructor(ctx, sym, tf, notes) { this.ctx = ctx; this.sym = sym; this.tf = tf; this.notes = notes; this.memo = ctx.memo || (ctx.memo = new Map()); this.b = this.bars(sym, tf); }
   bars(sym, tf) { const k = sym + '|' + tf; let b = this.memo.get(k); if (!b) { const d = this.ctx.get(sym); if (!d) return null; b = FX.resample(d.c, d.base, tf); this.memo.set(k, b); } return b; }
-  name(o) { if (!o.sym) return this.sym; if (o.sym !== 'SECTOR') return o.sym; const m = this.ctx.get(this.sym).meta, s = (this.ctx.sectorIndex || {})[m.sector]; if (s && this.ctx.get(s)) return s; this.notes.add(`The sector index of ${m.sector} is not downloaded yet, so NIFTY was used in its place`); return 'NIFTY'; }
+  name(o) { if (!o.sym) return this.sym; if (o.sym !== 'SECTOR') return o.sym; const m = this.ctx.get(this.sym).meta, s = (this.ctx.sectorIndex || {})[m.sector]; if (s && this.ctx.get(s)) { if (s.startsWith('AVG_')) this.notes.add('Sector rules use the average of the sector\'s F&O stocks where the official sector index is not downloaded yet'); return s; } this.notes.add(`The sector index of ${m.sector} is not downloaded yet, so NIFTY was used in its place`); return 'NIFTY'; }
   series(o) {
     const sym = this.name(o), tf = o.tf || this.tf, k = [sym, tf, o.id, JSON.stringify(o.p || {})].join('|'), d = this.ctx.get(sym);
     if (!d) throw Error(`No data for ${sym}`); if (tf < d.base) throw Error(`${sym} has only ${d.base}-minute data. Choose ${d.base}m or higher, or run the Dhan download for 1m and 3m`);
@@ -90,6 +90,9 @@ FX.run = (ctx, sym, s) => {
   } catch (e) { out.error = e.message; return out; }
   const b = V.b, c = D.c, n = b.n, intr = s.hold === 'intraday', T1 = mins(s.t1), T2 = mins(s.t2), TX = mins(s.exitAt), from = s.from ? FX.dayNo(s.from) : -1, to = s.to ? FX.dayNo(s.to) : 1e9;
   const need = new Map(), ATR = k => { if (!need.has(k)) need.set(k, FX.atr(b, k)); return need.get(k); }, hv = option && s.model && !book ? FX.calc('hv', V.bars(sym, 1440), { n: 20 }).v : null, dly = hv ? V.bars(sym, 1440) : null;
+  /* the stock's own sector at entry: change from yesterday's close, on candles that had already closed */
+  const sName = D.meta.type === 'stock' ? (ctx.sectorIndex || {})[D.meta.sector] : null, sD = sName ? ctx.get(sName) : null; let sChg = null, oChg = null;
+  if (sD && sD.base <= s.tf) { sChg = V.series({ id: 'chg', out: 'day', sym: sName }); oChg = V.series({ id: 'chg', out: 'day' }); }
   const edge = (A, i) => A[i] && (!s.edge || !i || !A[i - 1]), exp = ctx.expiry[D.meta.type === 'index' && (sym === 'NIFTY' || sym === 'SENSEX') ? sym : 'MONTH'] || [], expSet = new Set((book ? book.exp : exp.map(FX.dayNo)));
   let day = -1, cnt = 0, losses = 0, free = 0, dj = 0;
 
@@ -156,7 +159,7 @@ FX.run = (ctx, sym, s) => {
     while (j < n - 1 && b.b[j] < cur) j++; free = j; if (s.gap) free = j + s.gap; cnt++;
 
     /* money */
-    let buy, sell, P1 = 0; const T = { sym, side, q, te, tx, en, xp, why, Q, sl: s.sl.type === 'none' ? null : en - q * sl0, tg: tg === tg ? tg : null, pct: q * (xp / en - 1) * 100, mfe: q > 0 ? (hi / en - 1) * 100 : (1 - lo / en) * 100, mae: q > 0 ? (lo / en - 1) * 100 : (1 - hi / en) * 100 };
+    let buy, sell, P1 = 0; const T = { sym, side, q, sec: D.meta.sector, sName, sChg: sChg && sChg[i] === sChg[i] ? sChg[i] : null, oChg: oChg ? oChg[i] : null, te, tx, en, xp, why, Q, sl: s.sl.type === 'none' ? null : en - q * sl0, tg: tg === tg ? tg : null, pct: q * (xp / en - 1) * 100, mfe: q > 0 ? (hi / en - 1) * 100 : (1 - lo / en) * 100, mae: q > 0 ? (lo / en - 1) * 100 : (1 - hi / en) * 100 };
     if (option) {
       const w = xprem || prem(why === 'Day end' || why === 'Expiry' || why === 'Data end' || D.base > 1 && /Target|top/.test(why) ? tx + D.base - 1 : tx, xp); if (!w) { skip('No option price at exit'); continue; } P1 = w.c; if (w.m) est = est || 'E';
       buy = P0 * (1 + s.slip / 100) * Q; sell = P1 * (1 - s.slip / 100) * Q; const hrs = (tx - te) / 1440, dS = (xp - en) * (book ? book.ratio(te) : 1), v1 = book && !w.m ? book.greeks(tx, side, K, P1, w.i).iv : g0.iv;

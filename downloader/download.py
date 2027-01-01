@@ -285,6 +285,35 @@ def option_month(api, pool, name, u, root, month, days, steps, span):
     return len(jobs)
 
 
+AVG = {k: "AVG_" + re.sub("[^A-Z]+", "_", k.upper()).strip("_") for k in SEC["stocks"]}
+
+
+def averages(root):
+    """One line per sector from the real candles of its F&O stocks, every stock with the same weight: yesterday's level x average of (price / yesterday's close).
+    Used where the official sector index is not downloaded. High and low are averages of the stocks' highs and lows, so they are approximate."""
+    for sec, names in SEC["stocks"].items():
+        L = [(h.get("base", 5), d) for h, d in (codec.load_candles(root / "c" / f"{n}.bin") for n in names if (root / "c" / f"{n}.bin").exists()) if len(d["t"])]
+        if not L: continue
+        fine = [x for x in L if x[0] == 1]; base = 1 if len(fine) >= .7 * len(L) else 5; L = [d for b, d in L if b == base]
+        if len(L) < 2: continue
+        T = np.unique(np.concatenate([d["t"] for d in L])); D = day_of(T); S = {k: np.zeros(len(T)) for k in "ohlcv"}; N = np.zeros(len(T))
+        for d in L:
+            day = day_of(d["t"]); u, first = np.unique(day, return_index=True)
+            if len(u) < 2: continue
+            prev = np.concatenate([[np.nan], d["c"][first[1:] - 1]]); j = np.minimum(np.searchsorted(u, D), len(u) - 1); pc = np.where(u[j] == D, prev[j], np.nan); ok = pc > 0                # only days on which the stock traded
+            at = np.searchsorted(d["t"], T, side="right") - 1; real = (at >= 0) & (d["t"][at] == T); last = d["c"][np.maximum(at, 0)]     # a missing candle keeps the last price (yesterday's close before the first trade)
+            for k in "ohlc": S[k][ok] += np.where(real, d[k][at], last)[ok] / pc[ok]
+            S["v"][ok] += np.where(real, d["v"][at] * d["c"][at] / 1e5, 0)[ok]; N[ok] += 1
+        ok = N >= max(2, .5 * len(L)); T, D, N = T[ok], D[ok], N[ok]
+        if not len(T): continue
+        x = {k: S[k][ok] / N for k in "ohlc"}; level = 1000.0
+        for d in np.unique(D):
+            m = D == d
+            for k in "ohlc": x[k][m] *= level
+            level = x["c"][m][-1]
+        codec.save_candles(root / "c" / f"{AVG[sec]}.bin", dict(t=T, **x, v=S["v"][ok]), base=base, **{"from": iso(D[0])})
+
+
 def manifest(root, uni, listed):
     old = json.loads((root / "manifest.json").read_text()) if (root / "manifest.json").exists() else {}
     was = {s["s"]: s for s in old.get("symbols", [])}
@@ -294,7 +323,7 @@ def manifest(root, uni, listed):
         if not len(d["t"]): continue
         ds = [iso(x) for x in np.unique(day_of(d["t"]))]
         if n == "NIFTY": days = ds
-        s = dict(s=n, type=u.get("type") or ("stock" if n not in INDICES else "index"), sector=SECTOR_OF.get(n, "Other"), lot=u.get("lot") or 0, base=h.get("base", 5), **{"from": ds[0]}, to=ds[-1], days=len(ds), n=len(d["t"]))
+        s = dict(s=n, type="sector" if n.startswith("AVG_") else u.get("type") or ("stock" if n not in INDICES else "index"), sector=SECTOR_OF.get(n, "Other"), lot=u.get("lot") or 0, base=h.get("base", 5), **{"from": ds[0]}, to=ds[-1], days=len(ds), n=len(d["t"]))
         if s["type"] != "stock": s["sector"] = "Index" if s["type"] == "index" else "Sector index"
         o = {}
         for p in sorted((root / "o" / n).glob("*.bin")):
@@ -302,7 +331,7 @@ def manifest(root, uni, listed):
         o = {m: v for m, v in o.items() if v}
         if o: s["opt"] = {"months": sorted(o), "flag": "WEEK" if n in WEEKLY else "MONTH", "series": sorted({k for v in o.values() for k in v}), "days": sum(v.get("ATM|CE", 0) for v in o.values())}
         out.append(s)
-    m = dict(v=1, updated=f"{datetime.now(IST):%Y-%m-%d %H:%M} IST", symbols=out, sectorIndex=SEC["index"], expiry=expiry_lists(days, listed) if days else {}, size_mb=round(size(root), 1))
+    m = dict(v=1, updated=f"{datetime.now(IST):%Y-%m-%d %H:%M} IST", symbols=out, sectorIndex={k: SEC["index"][k] if (root / "c" / f"{SEC['index'].get(k)}.bin").exists() else v for k, v in AVG.items() if (root / "c" / f"{SEC['index'].get(k)}.bin").exists() or (root / "c" / f"{v}.bin").exists()}, expiry=expiry_lists(days, listed) if days else {}, size_mb=round(size(root), 1))
     (root / "manifest.json").write_text(json.dumps(m, separators=(",", ":")))
     return m
 
@@ -357,7 +386,7 @@ def main():
                 if e: bad[k] = str(e)
                 elif not n: bad[k] = "no candles"
             print(f"Candles ready: {len(todo) - len(bad)} of {len(todo)} symbols, {api.count} requests, {(time.monotonic() - begun) / 60:.0f} min", flush=True)
-            checkpoint(True)
+            averages(root); checkpoint(True)
             if a.no_options: return
             days = [iso(x) for x in np.unique(day_of(codec.load_candles(root / "c" / "NIFTY.bin")[1]["t"])) if iso(x) <= str(today)]
             span = option_window(api, days)

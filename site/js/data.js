@@ -20,8 +20,9 @@ FX.Store = class {
   }
   /* everything one symbol's run needs -> ctx for FX.run */
   async ctx(sym, s) {
-    const names = new Set([sym]), optOf = new Set(s.inst === 'option' ? [sym] : []), see = o => { if (!o || !o.id) return; const sec = (this.man.sectorIndex || {})[(this.meta.get(sym) || {}).sector], n = !o.sym ? sym : o.sym === 'SECTOR' ? (this.meta.has(sec) ? sec : 'NIFTY') : o.sym; names.add(n); if (FX.IND[o.id].needs === 'opt') optOf.add(n); };
+    const names = new Set([sym]), own = (this.man.sectorIndex || {})[(this.meta.get(sym) || {}).sector], optOf = new Set(s.inst === 'option' ? [sym] : []), see = o => { if (!o || !o.id) return; const sec = (this.man.sectorIndex || {})[(this.meta.get(sym) || {}).sector], n = !o.sym ? sym : o.sym === 'SECTOR' ? (this.meta.has(sec) ? sec : 'NIFTY') : o.sym; names.add(n); if (FX.IND[o.id].needs === 'opt') optOf.add(n); };
     for (const c of [...s.long, ...s.short, ...(s.exitRule || [])]) if (!c.off) { if (c.f) { const q = FX.needs(c.f, sym); for (const k of q.S) see({ id: 'px', sym: k }); for (const k of q.O) see({ id: 'opt', sym: k === sym ? '' : k }); } else { see(c.l); see(c.r); } } for (const x of [s.sl, s.tg, s.trail]) if (x.type === 'ind') see(x.op);
+    if (own && this.meta.has(own)) names.add(own);
     const D = new Map(); await Promise.all([...names].map(async n => { const c = await this.candles(n); if (!c) return; const m = this.meta.get(n); D.set(n, { c, base: m.base, meta: m, opt: optOf.has(n) ? await this.book(n, s.from, s.to, s.rate) : null }); }));
     return { get: n => D.get(n) || null, sectorIndex: this.man.sectorIndex, expiry: this.man.expiry || {}, memo: new Map() };
   }

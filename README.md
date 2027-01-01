@@ -34,6 +34,13 @@ Data is kept in the `data` branch as one commit, so the repository does not grow
 - Brokerage, STT, exchange charge, GST, stamp duty and SEBI fee can be changed in the page. The default rates are those since 1 April 2026.
 - F&O stocks are today's list. Stocks that left F&O during the year are missing.
 
+## Comparing a stock with its sector
+
+- Chart: **Compare with** shows the sector's candles and how far the stock is ahead of it, under the stock.
+- Results: **Stock against its sector** splits the trades into "with the sector" and "against the sector".
+- Rules: `on(SECTOR, chg().day) > 0`, `on(SECTOR, close > ema(20))`. To backtest the sectors themselves choose the group "Sector indices".
+- Names starting with `AVG_` are equal-weight averages of the sector's F&O stocks. They are used until the official sector index is downloaded, and always for sectors without one.
+
 ## Writing a strategy
 
 In the page press **How to write**. **Copy the guide for Claude** gives a text you can paste in a Claude chat with your idea. Claude answers with a prompt that the page reads exactly.

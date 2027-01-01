@@ -17,5 +17,6 @@ for name, stem in json.loads((src / "symbol_files.json").read_text()).items():
     m = (d["t"] + 330) % 1440
     d = {k: v[(m >= 555) & (m < 930)] for k, v in d.items()}
     codec.save_candles(out / "c" / f"{name}.bin", d, base=5)
+D.averages(out)
 m = D.manifest(out, {}, {})
 print(len(m["symbols"]), "symbols", m["size_mb"], "MB", {k: v[:3] + v[-4:] for k, v in m["expiry"].items()})
