@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -209,24 +210,7 @@ def expiry_lists(days, listed):
     return {"NIFTY": real(rule(3, 1, False), "NIFTY"), "SENSEX": real(rule(1, 3, False), "SENSEX"), "MONTH": real(rule(3, 1, True), "") if not stock else sorted({x for x in rule(3, 1, True) if x < stock[0]} | set(months(stock)))}
 
 
-WINDOW, GOT = [None], [False]
-
-
-def option_window(api, days):
-    """How many dates one option request may cover. Asks Dhan once, because the limit has changed before."""
-    if WINDOW[0]: return WINDOW[0]
-    past = days[-26:-3]
-    for span in (28, 5, 2):
-        pick = [d for d in past if (date.fromisoformat(past[-1]) - date.fromisoformat(d)).days < span]
-        try:
-            d = roll(api, KNOWN["NIFTY"], "NSE_FNO", "OPTIDX", "WEEK", "ATM", "CE", pick[0], pick[-1])
-        except (Blocked, ValueError):
-            continue
-        n = len(np.unique(day_of(d["t"]))) if d else 0
-        print(f"Option request over {len(pick)} trading days: {n} came back", flush=True)
-        if n and n >= len(pick): WINDOW[0] = span; return span
-    WINDOW[0] = 2
-    return 2
+GOT, SPAN = [False], 2                                     # Dhan refuses more than 2 dates in one option request, for every candle size (checked 1 Jan 2027)
 
 
 def roll(api, sid, seg, inst, flag, step, side, a, b):
@@ -386,10 +370,12 @@ def main():
                 if e: bad[k] = str(e)
                 elif not n: bad[k] = "no candles"
             print(f"Candles ready: {len(todo) - len(bad)} of {len(todo)} symbols, {api.count} requests, {(time.monotonic() - begun) / 60:.0f} min", flush=True)
+            for f in (root / "c").glob("*.bin"):                     # names that left F&O
+                if f.stem not in uni and not f.stem.startswith("AVG_"): f.unlink(); shutil.rmtree(root / "o" / f.stem, ignore_errors=True); print("No longer in F&O, removed:", f.stem, flush=True)
             averages(root); checkpoint(True)
             if a.no_options: return
             days = [iso(x) for x in np.unique(day_of(codec.load_candles(root / "c" / "NIFTY.bin")[1]["t"])) if iso(x) <= str(today)]
-            span = option_window(api, days)
+            span = SPAN
             months = sorted({d[:7] for d in days}, reverse=True)
             # near strikes first, so that something useful is there early
             order = lambda n: [0] + [x for k in range(1, n + 1) for x in (k, -k)]

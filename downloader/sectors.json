@@ -42,6 +42,7 @@
    "INDHOTEL",
    "JUBLFOOD",
    "KALYANKJIL",
+   "LENSKART",
    "NYKAA",
    "PAGEIND",
    "PGEL",
@@ -78,6 +79,7 @@
   "FMCG": [
    "BRITANNIA",
    "COLPAL",
+   "CUPID",
    "DABUR",
    "GODFRYPHLP",
    "GODREJCP",
@@ -102,6 +104,7 @@
    "CAMS",
    "CDSL",
    "CHOLAFIN",
+   "GROWW",
    "HDFCAMC",
    "IRFC",
    "JIOFIN",
@@ -156,6 +159,7 @@
    "GVT&D",
    "HAL",
    "HAVELLS",
+   "HBLENGINE",
    "INDIGO",
    "KAYNES",
    "KEI",
@@ -169,6 +173,7 @@
    "SOLARINDS",
    "SUPREMEIND",
    "SYRMA",
+   "TDPOWERSYS",
    "TIINDIA"
   ],
   "Insurance": [
@@ -186,6 +191,7 @@
    "HINDZINC",
    "JINDALSTEL",
    "JSWSTEEL",
+   "LLOYDSME",
    "NATIONALUM",
    "NMDC",
    "SAIL",
@@ -220,6 +226,7 @@
    "MAXHEALTH",
    "SUNPHARMA",
    "TORNTPHARM",
+   "WOCKPHARMA",
    "ZYDUSLIFE"
   ],
   "Private Banks": [

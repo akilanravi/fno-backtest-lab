@@ -187,7 +187,7 @@ FX.OptBook = class {
   onBars(b) {
     const r = {}; for (const o of I.opt.o) r[o[0]] = nan(b.n); if (this.empty) return r; const A = this.S['ATM|CE'], B = this.S['ATM|PE']; if (!A || !B) return r;
     for (let i = 0; i < b.n; i++) { let x = this.at(b.e[i] - 1); if (x < 0 || x >= this.size) continue; for (let j = 0; j < 4 && !(A.c[x] > 0 && B.c[x] > 0); j++) x--; if (!(A.c[x] > 0 && B.c[x] > 0)) continue;
-      const t = b.e[i] - 1, c = A.c[x], p = B.c[x]; r.ce[i] = c; r.pe[i] = p; r.str[i] = c + p; r.ivc[i] = A.i[x]; r.ivp[i] = B.i[x]; r.iv[i] = (A.i[x] + B.i[x]) / 2; let q = 0, z = 0; for (const s of this.side.CE) q += s.q[x] || 0; for (const s of this.side.PE) z += s.q[x] || 0; r.oic[i] = q; r.oip[i] = z; r.pcr[i] = q ? z / q : NaN;
+      const t = b.e[i] - 1, c = A.c[x], p = B.c[x]; r.ce[i] = c; r.pe[i] = p; r.str[i] = c + p; const ic = A.i[x] > 0 ? A.i[x] : NaN, ip = B.i[x] > 0 ? B.i[x] : NaN; r.ivc[i] = ic; r.ivp[i] = ip; r.iv[i] = ic === ic && ip === ip ? (ic + ip) / 2 : ic === ic ? ic : ip; let q = 0, z = 0; for (const s of this.side.CE) q += s.q[x] || 0; for (const s of this.side.PE) z += s.q[x] || 0; r.oic[i] = q; r.oip[i] = z; r.pcr[i] = q ? z / q : NaN;
       const S = this.spot(t), T = this.years(t); if (S > 0 && T > 0) { const v = A.i[x] / 100 || .15, w = B.i[x] / 100 || v, g = FX.bs(S, A.k[x], T, v, this.r, 1); r.dc[i] = g.delta; r.gm[i] = g.gamma; r.th[i] = g.theta; r.vg[i] = g.vega; r.dp[i] = FX.bs(S, B.k[x], T, w, this.r, -1).delta; } }
     return r;
   }
