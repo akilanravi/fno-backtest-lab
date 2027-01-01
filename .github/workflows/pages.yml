@@ -1,0 +1,26 @@
+name: Publish the webpage
+on:
+  push: {branches: [main], paths: ['site/**', 'seed/**', '.github/workflows/pages.yml']}
+  workflow_dispatch:
+  workflow_call:
+permissions: {contents: read, pages: write, id-token: write}
+concurrency: {group: pages, cancel-in-progress: false}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: {name: github-pages, url: '${{ steps.d.outputs.page_url }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        id: data
+        continue-on-error: true
+        with: {ref: data, path: data}
+      - run: |
+          cp -r site _site; rm -rf _site/data
+          if [ -f data/manifest.json ]; then rm -rf data/.git; mv data _site/data; else cp -r seed _site/data; fi
+          du -sh _site
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: _site}
+      - uses: actions/deploy-pages@v4
+        id: d
+        with: {timeout: 1200000}

@@ -1,0 +1,41 @@
+/* Page basics: loading, tabs, background workers, small helpers. */
+'use strict';
+const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const INR = (v, d = 0) => v === Infinity ? '∞' : (v < 0 ? '−' : '') + '₹' + Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d }), sgn = v => v > 0 ? 'up' : v < 0 ? 'dn' : '', N2 = (v, d = 2) => v === Infinity ? '∞' : Number.isFinite(v) ? v.toFixed(d).replace('-', '−') : '–';
+const short = v => { const a = Math.abs(v), s = v < 0 ? '−' : ''; return s + (a >= 1e7 ? (a / 1e7).toFixed(1) + 'Cr' : a >= 1e5 ? (a / 1e5).toFixed(1) + 'L' : a >= 1e3 ? (a / 1e3).toFixed(1) + 'k' : a.toFixed(0)); };
+const dmy = s => { const [y, m, d] = s.split('-'); return `${+d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`; };
+const keep = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('btlab.' + k)); localStorage.setItem('btlab.' + k, JSON.stringify(v)); } catch (e) { return null; } };
+const A = {
+  tabs: ['strategy', 'results', 'chart', 'options', 'auto', 'data'], shown: {},
+  toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(A.tt); A.tt = setTimeout(() => e.classList.remove('show'), 2600); },
+  async copy(t, msg) { try { await navigator.clipboard.writeText(t); A.toast(msg || 'Copied'); } catch (e) { A.dialog(`<h3>Copy this text</h3><textarea rows="14" readonly>${esc(t)}</textarea><div class="row"><button data-close>Close</button></div>`); $('#dlg textarea').select(); } },
+  dialog(h) { const d = $('#dlg'); d.innerHTML = h; d.onclick = e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); }; if (!d.open) d.showModal(); return d; },
+  go(t) { if (!A.tabs.includes(t)) t = 'strategy'; for (const k of A.tabs) $('#' + k).hidden = k !== t; $$('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t)); A.tab = t; if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t); A.man && A.views[t] && A.views[t](); },
+  views: {},
+  /* ---- workers ---- */
+  pool: [], job: 0, wait: new Map(),
+  workers() { if (A.inline) return [null]; if (A.pool.length) return A.pool; const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1)); for (let i = 0; i < n; i++) { let w; try { w = new Worker('js/worker.js'); } catch (e) { A.inline = 1; return [null]; } w.onmessage = ({ data }) => { const f = A.wait.get(data.id); A.wait.delete(data.id); f && f(data.r); }; w.onerror = e => { for (const [id, f] of A.wait) if (f.w === w) { A.wait.delete(id); f({ error: 'Worker failed', trades: [], skipped: {}, notes: [] }); } }; w.postMessage({ type: 'init', base: new URL('data/', location.href).href, man: A.man }); A.pool.push(w); } return A.pool; },
+  /* no worker allowed or no files inside it: the page does the job itself */
+  async ask(w, m) { if (w && !A.inline) { const r = await A.send(w, m), x = Array.isArray(r) ? r[0] : r; if (!x || !/Worker failed|fetch/i.test(x.error || '')) return r; A.inline = 1; } await new Promise(r => setTimeout(r)); return FX.job(A.store, m); },
+  send(w, m) { return new Promise(r => { const id = ++A.job; r.w = w; A.wait.set(id, r); w.postMessage({ ...m, id }); }); },
+  stop() { A.pool.forEach(w => w.terminate()); A.pool = []; A.wait.clear(); A.runId = (A.runId || 0) + 1; },
+  /* runs one message per item on all workers; same symbol always on the same worker order */
+  async each(items, msg, tick) { const W = A.workers(), out = new Array(items.length), my = A.runId = (A.runId || 0) + 1; let i = 0, done = 0; await Promise.all(W.map(async w => { while (i < items.length && A.runId === my) { const k = i++; out[k] = await A.ask(w, msg(items[k])); done++; if (A.runId === my) tick && tick(done, items.length); } })); return A.runId === my ? out : null; },
+  async save(name, text) { let d = null; if (window.claude) { try { d = await claude.use('downloads'); } catch (e) { } if (d) { try { await d.save({ filename: name, data: text }); return; } catch (e) { return; } } return A.copy(text, 'Copied. Paste it in Excel or Google Sheets'); } const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
+  async start() {
+    $('#tabs').onclick = e => e.target.dataset.t && A.go(e.target.dataset.t); addEventListener('hashchange', () => A.go(location.hash.slice(1)));
+    try { const r = await fetch('data/manifest.json', { cache: 'no-cache' }); if (!r.ok) throw Error(r.status); A.man = await r.json(); } catch (e) { $('#status').textContent = 'The data files were not found'; $('#read').innerHTML = '<div class="note">No market data is here yet. Run the "Download market data" workflow in the repository, then reload this page.</div>'; return; }
+    A.store = new FX.Store('data/', A.man); A.syms = A.man.symbols.map(s => s.s); const G = A.groups = { 'Indices': [], 'Sector indices': [], 'All F&O stocks': [] }; for (const s of A.man.symbols) { if (s.type === 'index') { if (s.s !== 'INDIAVIX') G.Indices.push(s.s); } else if (s.type === 'sector') G['Sector indices'].push(s.s); else { G['All F&O stocks'].push(s.s); (G[s.sector] = G[s.sector] || []).push(s.s); } } for (const k in G) if (!G[k].length) delete G[k];
+    A.last = A.man.symbols.reduce((m, s) => s.to > m ? s.to : m, ''); A.first = A.man.symbols.reduce((m, s) => s.from < m ? s.from : m, '9999'); const one = A.man.symbols.filter(s => s.base === 1).length, op = A.man.symbols.filter(s => s.opt).length;
+    $('#status').textContent = `${A.syms.length} symbols · candles to ${dmy(A.last)} · ${one ? one === A.syms.length ? '1-minute data' : `1-minute data for ${one}` : '5-minute data'} · ${op ? `real option prices for ${op}` : 'no option prices yet'}`;
+    A.S = FX.fill(keep('strategy') || { name: 'EMA 9/21 crossover', ...FX.PRESETS[0].s }); A.S.syms = A.S.syms.filter(s => A.syms.includes(s)); if (!A.S.syms.length) A.S.syms = [A.syms.includes('NIFTY') ? 'NIFTY' : A.syms[0]]; A.initStrategy(); A.go(location.hash.slice(1) || 'strategy');
+  },
+};
+A.views.data = () => {
+  const M = A.man, n1 = M.symbols.filter(s => s.base === 1).length, G = ['index', 'sector', 'stock'], nm = { index: 'Main indices', sector: 'Sector indices', stock: 'F&O stocks' }, op = M.symbols.filter(s => s.opt);
+  $('#data').innerHTML = `<h2>What is downloaded</h2><p>Last update: ${esc(M.updated)}. Size ${M.size_mb} MB.</p><div class="scroll"><table><thead><tr><th>Group<th>Symbols<th>1-minute candles<th>Only 5-minute<th>Real option prices</thead><tbody>${G.map(g => { const L = M.symbols.filter(s => s.type === g); return `<tr><td>${esc(nm[g])}<td>${L.length || 'none yet'}<td>${L.filter(s => s.base === 1).length}<td>${L.filter(s => s.base > 1).length}<td>${L.filter(s => s.opt).length}</tr>`; }).join('')}</table></div>
+  ${n1 < M.symbols.length || !op.length ? `<div class="note"><b>To get 1m and 3m candles, sector indices and real option premiums</b><ul><li>Open your repository on GitHub and go to Actions, then "Download market data", then Run workflow.</li><li>It needs today's Dhan token in the DHAN_ACCESS_TOKEN secret, with the data plan active.</li><li>Candles come first. Option prices follow, newest month first, and continue on the next runs.</li></ul></div>` : ''}
+  <h2>Every symbol</h2><input id="dq" placeholder="Search symbol" aria-label="Search symbol"><div class="scroll" style="margin-top:10px"><table><thead><tr><th>Symbol<th class="l">Sector<th>Candles<th>From<th>To<th>Days<th>Lot<th>Option days<th class="l">Strikes stored</thead><tbody id="dt"></tbody></table></div>`;
+  const draw = () => { const q = $('#dq').value.toUpperCase(); $('#dt').innerHTML = M.symbols.filter(s => s.s.includes(q)).map(s => `<tr><td>${esc(s.s)}<td class="l">${esc(s.sector)}<td>${s.base}m<td>${s.from}<td>${s.to}<td>${s.days}<td>${s.lot || '–'}<td>${s.opt ? s.opt.days : 0}<td class="l">${s.opt ? `${s.opt.series.length} (${s.opt.flag === 'WEEK' ? 'weekly' : 'monthly'} expiry)` : 'none'}</tr>`).join(''); }; $('#dq').oninput = draw; draw();
+};

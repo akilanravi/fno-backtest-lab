@@ -1,0 +1,41 @@
+name: Download market data
+on:
+  workflow_dispatch:
+    inputs:
+      only: {description: 'Only these symbols, comma separated (empty = everything)', default: ''}
+      minutes: {description: 'Longest run in minutes', default: '320'}
+      force: {description: 'Run in market hours too (shares the Dhan limit with your live scanners)', type: boolean, default: false}
+      options: {description: 'Download option prices too', type: boolean, default: true}
+  schedule:            # 15:47, 22:17 and 02:47 India time; every run continues where the last one stopped
+    - cron: '17 10 * * 1-5'
+    - cron: '47 16 * * 1-5'
+    - cron: '17 21 * * 0-4'
+permissions: {contents: write, pages: write, id-token: write}
+concurrency: {group: download, cancel-in-progress: false}
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -q -r downloader/requirements.txt
+      - name: Get the data saved so far
+        env: {TOKEN: '${{ github.token }}'}
+        run: |
+          git config --global user.name "github-actions[bot]"; git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          URL="https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY"
+          if git ls-remote --exit-code "$URL" refs/heads/data >/dev/null; then git clone -q --depth 1 -b data "$URL" data
+          else mkdir data; cp -r seed/. data/; git -C data init -q; git -C data remote add origin "$URL"; fi
+      - name: Download from Dhan
+        working-directory: downloader
+        env:
+          DHAN_CLIENT_ID: ${{ secrets.DHAN_CLIENT_ID }}
+          DHAN_ACCESS_TOKEN: ${{ secrets.DHAN_ACCESS_TOKEN }}
+        run: |
+          python -u download.py --data ../data --push --minutes "${{ inputs.minutes || '320' }}" --only "${{ inputs.only }}" ${{ inputs.force && '--force' || '' }} ${{ inputs.options == false && github.event_name == 'workflow_dispatch' && '--no-options' || '' }}
+  publish:
+    needs: download
+    if: always()
+    uses: ./.github/workflows/pages.yml
