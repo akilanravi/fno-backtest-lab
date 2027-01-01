@@ -61,6 +61,12 @@ function ev(V, x, m) {
   throw Error('Unknown part in the rule');
 }
 FX.evalRule = (V, c) => { const a = ev(V, FX.parse(c.f), c.neg ? 1 : 0), r = new Uint8Array(V.b.n); for (let i = 0; i < r.length; i++) { const v = typeof a === 'number' ? a : a[i]; r[i] = v > 0 || v < 0 ? 1 : 0; } return r; };
+/* what one rule looked like on one closed candle: [{text, ok, a, b}] */
+FX.explain = (V, c, i) => {
+  const at = v => typeof v === 'number' ? v : v[i], ok = !!V.rule(c)[i]; if (c.off) return null;
+  if (c.f) { const x = FX.parse(c.f), m = c.neg ? 1 : 0; if (x.t === 'bin' && ['>', '<', '>=', '<=', '==', '!='].includes(x.op)) return { ok, a: at(ev(V, x.a, m)), b: at(ev(V, x.b, m)), neg: m }; if (x.t === 'fn' && /^cross/.test(x.n)) return { ok, a: at(ev(V, x.args[0], m)), b: at(ev(V, x.args[1], m)), neg: m }; return { ok }; }
+  return { ok, a: V.series(c.l)[i], b: c.r && c.r.id ? V.series(c.r)[i] * (c.r.x || 1) : ['yes', 'no', 'rise', 'fall'].includes(c.op) ? undefined : c.r.num };
+};
 /* other symbols and option data a formula needs */
 FX.needs = (f, sym) => { const S = new Set(), O = new Set(); const go = (x, s) => { if (!x || typeof x !== 'object') return; if (x.t === 'fn' && x.n === 'on') { const k = x.args[0].v.toUpperCase(); S.add(k); go(x.args[1], k); return; } if (x.t === 'ind' && IND[x.id].needs === 'opt' || x.t === 'one' && x.n === 'atm_iv') O.add(s); for (const k of ['a', 'b']) go(x[k], s); (x.args || []).forEach(y => go(y, s)); }; try { go(FX.parse(f), sym); } catch (e) { } return { S, O }; };
 /* plain numbers inside a formula, for the automatic settings */

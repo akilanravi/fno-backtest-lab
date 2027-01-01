@@ -40,3 +40,5 @@ dialog{border:0;border-radius:14px;background:var(--bg);color:var(--ink);padding
 .atm{background:var(--card);font-weight:600}
 @media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}aside{position:static;order:-1}header{padding:10px 12px 0}main{padding:14px 12px 60px}header #status{margin:0;width:100%;order:2}.big{font-size:36px}#cv{height:65vh}.cols>aside{order:2}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}.mini{display:block;text-align:left;padding:10px;border-radius:10px}.mini[hidden]{display:none}.mini span{display:flex;justify-content:space-between;gap:8px;font-size:14px}.mini em{font-style:normal;white-space:pre}.mini canvas{display:block;width:100%;height:190px;margin-top:6px}
+.cwrap[hidden]{display:none}

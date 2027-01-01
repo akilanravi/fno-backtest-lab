@@ -76,7 +76,7 @@ FX.tradeYears = (t, expD) => { const d = FX.dayOf(t); let n = 0; for (let x = d 
 
 /* ---------- one symbol ---------- */
 FX.run = (ctx, sym, s) => {
-  const notes = new Set(), out = { sym, trades: [], skipped: {}, notes: [] }, skip = k => { out.skipped[k] = (out.skipped[k] || 0) + 1; }, D = ctx.get(sym);
+  const notes = new Set(), out = { sym, trades: [], skipped: {}, notes: [], log: [] }; let cs = null; const miss = k => { if (out.log.length < 3000) out.log.push([cs[0], cs[1], k]); }, skip = k => { out.skipped[k] = (out.skipped[k] || 0) + 1; miss(k); }, D = ctx.get(sym);
   if (!D) { out.error = 'No data'; return out; }
   if (s.tf < D.base) { out.error = `Only ${D.base}-minute data so far. 1m and 3m need the Dhan download`; return out; }
   const option = s.inst === 'option', book = option ? D.opt : null;
@@ -97,13 +97,13 @@ FX.run = (ctx, sym, s) => {
   let day = -1, cnt = 0, losses = 0, free = 0, dj = 0;
 
   for (let i = 1; i < n - 1; i++) {
-    if (i < free) continue; const e = i + 1, d = b.d[e]; if (d !== day) { day = d; cnt = 0; losses = 0; }
-    const up = edge(L, i), dn = edge(S, i); if (!up && !dn) continue; if (up && dn) { skip('CE and PE signal on the same candle'); continue; }
-    if (d < from || d > to) continue; if (b.tf < 1440 && b.d[i] !== d) continue;
-    const a0 = b.a[e], te = c.t[a0], m = FX.minOf(te); if (b.tf < 1440 && (m < T1 || m > T2)) continue; if (intr && m >= TX) continue;
-    const wd = new Date(d * 864e5).getUTCDay(); if (s.days.length < 5 && !s.days.includes(wd)) continue;   // all five days ticked: special weekend sessions count too
-     if (s.expiry === 'only' && !expSet.has(d) || s.expiry === 'skip' && expSet.has(d)) continue;
-    if (s.perSym && cnt >= s.perSym) continue; if (s.lossStop && losses >= s.lossStop) continue;
+    const e = i + 1, d = b.d[e]; if (d !== day) { day = d; cnt = 0; losses = 0; }
+    const up = edge(L, i), dn = edge(S, i); if (!up && !dn) continue; if (d < from || d > to) continue; cs = [b.e[i], up && dn ? 'CE+PE' : up ? 'CE' : 'PE']; if (i < free) { miss('A trade was already open'); continue; } if (up && dn) { skip('CE and PE signal on the same candle'); continue; }
+    if (b.tf < 1440 && b.d[i] !== d) { miss('Last candle of the day'); continue; }
+    const a0 = b.a[e], te = c.t[a0], m = FX.minOf(te); if (b.tf < 1440 && (m < T1 || m > T2) || intr && m >= TX) { miss('Outside your entry time'); continue; }
+    const wd = new Date(d * 864e5).getUTCDay(); if (s.days.length < 5 && !s.days.includes(wd)) { miss('Weekday switched off'); continue; }   // all five days ticked: special weekend sessions count too
+     if (s.expiry === 'only' && !expSet.has(d) || s.expiry === 'skip' && expSet.has(d)) { miss('Expiry day setting'); continue; }
+    if (s.perSym && cnt >= s.perSym) { miss('Trades per symbol limit reached'); continue; } if (s.lossStop && losses >= s.lossStop) { miss('Stopped after losses that day'); continue; }
     const q = up ? 1 : -1, en = c.o[a0], at = (x, k) => X[k] ? X[k][q > 0 ? 0 : 1][x] : NaN, dist = (z, k, sl) => z.type === 'pct' ? en * z.v / 100 : z.type === 'pts' ? z.v : z.type === 'atr' ? ATR(z.n || 14)[i] * z.v : z.type === 'bar' ? q * (en - (q > 0 ? b.l[i] : b.h[i])) + en * (z.v || 0) / 100 : z.type === 'ind' ? (sl ? q * (en - at(i, k)) : q * (at(i, k) - en)) : z.type === 'rr' ? sl0 * z.v : NaN;
     let sl0 = dist(s.sl, 0, 1); if (s.sl.type !== 'none' && !(sl0 > 0)) { skip('Stop-loss level was on the wrong side'); continue; }
     const tg0 = dist(s.tg, 1, 0); if (s.tg.type !== 'none' && !(tg0 > 0)) { skip('Target level was on the wrong side or not ready'); continue; }
@@ -131,7 +131,7 @@ FX.run = (ctx, sym, s) => {
     let cur = a0; const idx = t => cur;
 
     /* walk through the smallest candles we have */
-    let why = '', xp = 0, tx = 0, best = en, armed = false, j = e, pb = P0, xprem = null, be = false, hi = en, lo = en; const last = c.t.length - 1, useP = option && (s.psl || s.ptg || s.ptrail);
+    let both = false; const moves = []; let why = '', xp = 0, tx = 0, best = en, armed = false, j = e, pb = P0, xprem = null, be = false, hi = en, lo = en; const last = c.t.length - 1, useP = option && (s.psl || s.ptg || s.ptrail);
     for (let k = a0; k <= last; k++) {
       cur = k; const t = c.t[k], mk = FX.minOf(t), dk = FX.dayOf(t); if (mk < 555 || mk >= 930) continue;
       if (intr && dk !== d) { const z = k - 1; cur = z; why = 'Day end'; xp = c.c[z]; tx = c.t[z]; break; }
@@ -139,7 +139,7 @@ FX.run = (ctx, sym, s) => {
       if (intr && mk >= TX && k > a0) { why = 'Time'; xp = c.o[k]; tx = t; break; }
       const H = c.h[k], W = c.l[k], O = c.o[k], first = k === a0;
       const hitS = sl === sl && (q > 0 ? W <= sl : H >= sl), hitT = tg === tg && (q > 0 ? H >= tg : W <= tg);
-      if (hitS) { xp = first ? sl : q > 0 ? min(O, sl) : max(O, sl); why = armed ? 'Trailing stop' : be ? 'Stop at cost' : 'Stop-loss'; tx = t; hi = max(hi, H); lo = min(lo, W); break; }   // both in one candle: the stop counts
+      if (hitS) { both = hitT; xp = first ? sl : q > 0 ? min(O, sl) : max(O, sl); why = armed ? 'Trailing stop' : be ? 'Stop at cost' : 'Stop-loss'; tx = t; hi = max(hi, H); lo = min(lo, W); break; }   // both in one candle: the stop counts
       if (hitT) { xp = first ? tg : q > 0 ? max(O, tg) : min(O, tg); why = 'Target'; tx = t; hi = max(hi, H); lo = min(lo, W); break; }
       hi = max(hi, H); lo = min(lo, W);
       if (useP && k > a0) { const r0 = D.base; for (let z = 0; z < r0 && !why; z++) { const w = prem(t + z); if (!w || w.m && book && !s.estimate) continue; const ph = w.age ? w.c : w.h || w.c, pl = w.age ? w.c : w.l || w.c, x1 = s.psl ? P0 * (1 - s.psl / 100) : 0, x2 = s.ptrail && pb >= P0 * (1 + s.pstart / 100) ? pb * (1 - s.ptrail / 100) : 0, st = max(x1, x2);
@@ -147,8 +147,8 @@ FX.run = (ctx, sym, s) => {
       best = q > 0 ? max(best, H) : min(best, W);
       if (j < n && k === b.b[j]) { /* a strategy candle closed: move the stop, check exit signals */
         const gain = q * (best / en - 1) * 100;
-        if (s.be && !be && gain >= s.be) { be = true; if (!(q * (sl - en) >= 0)) sl = en; }
-        if (s.trail.type !== 'none' && gain >= (s.trail.start || 0)) { const nsl = s.trail.type === 'pct' ? best * (1 - q * s.trail.v / 100) : s.trail.type === 'atr' ? best - q * s.trail.v * ATR(s.trail.n || 14)[j] : at(j, 2); if (nsl === nsl && !(q * (sl - nsl) >= 0) && q * (c.c[k] - nsl) > 0) { sl = nsl; armed = true; } }
+        if (s.be && !be && gain >= s.be) { be = true; if (!(q * (sl - en) >= 0)) { sl = en; moves.push([b.e[j], sl]); } }
+        if (s.trail.type !== 'none' && gain >= (s.trail.start || 0)) { const nsl = s.trail.type === 'pct' ? best * (1 - q * s.trail.v / 100) : s.trail.type === 'atr' ? best - q * s.trail.v * ATR(s.trail.n || 14)[j] : at(j, 2); if (nsl === nsl && !(q * (sl - nsl) >= 0) && q * (c.c[k] - nsl) > 0) { sl = nsl; armed = true; moves.push([b.e[j], sl]); } }
         const o = q > 0 ? S : L, xr = X.rule && X.rule[q > 0 ? 0 : 1][j], wb = s.maxBars && j - e + 1 >= s.maxBars;
         if ((s.opp && o[j] || xr || wb) && k < last && (!intr || FX.dayOf(c.t[k + 1]) === d)) { cur = k + 1; if (!(option && FX.dayOf(c.t[k + 1]) > expD)) { why = xr ? 'Exit rule' : wb ? 'Candle limit' : 'Opposite signal'; xp = c.o[k + 1]; tx = c.t[k + 1]; break; } }
         j++;
@@ -159,7 +159,7 @@ FX.run = (ctx, sym, s) => {
     while (j < n - 1 && b.b[j] < cur) j++; free = j; if (s.gap) free = j + s.gap; cnt++;
 
     /* money */
-    let buy, sell, P1 = 0; const T = { sym, side, q, sec: D.meta.sector, sName, sChg: sChg && sChg[i] === sChg[i] ? sChg[i] : null, oChg: oChg ? oChg[i] : null, te, tx, en, xp, why, Q, sl: s.sl.type === 'none' ? null : en - q * sl0, tg: tg === tg ? tg : null, pct: q * (xp / en - 1) * 100, mfe: q > 0 ? (hi / en - 1) * 100 : (1 - lo / en) * 100, mae: q > 0 ? (lo / en - 1) * 100 : (1 - hi / en) * 100 };
+    let buy, sell, P1 = 0; const T = { sym, side, q, both, moves, sec: D.meta.sector, sName, sChg: sChg && sChg[i] === sChg[i] ? sChg[i] : null, oChg: oChg ? oChg[i] : null, te, tx, en, xp, why, Q, sl: s.sl.type === 'none' ? null : en - q * sl0, tg: tg === tg ? tg : null, pct: q * (xp / en - 1) * 100, mfe: q > 0 ? (hi / en - 1) * 100 : (1 - lo / en) * 100, mae: q > 0 ? (lo / en - 1) * 100 : (1 - hi / en) * 100 };
     if (option) {
       const w = xprem || prem(why === 'Day end' || why === 'Expiry' || why === 'Data end' || D.base > 1 && /Target|top/.test(why) ? tx + D.base - 1 : tx, xp); if (!w) { skip('No option price at exit'); continue; } P1 = w.c; if (w.m) est = est || 'E';
       buy = P0 * (1 + s.slip / 100) * Q; sell = P1 * (1 - s.slip / 100) * Q; const hrs = (tx - te) / 1440, dS = (xp - en) * (book ? book.ratio(te) : 1), v1 = book && !w.m ? book.greeks(tx, side, K, P1, w.i).iv : g0.iv;
@@ -172,12 +172,12 @@ FX.run = (ctx, sym, s) => {
 
 /* ---------- limits over all symbols together, in time order ---------- */
 FX.limits = (T, s) => {
-  T.sort((a, b) => a.te - b.te || (a.sym < b.sym ? -1 : 1)); if (!s.perDay && !s.maxOpen && !s.dayLoss && !s.dayGain) return { T, cut: 0 };
-  const R = []; let day = -1, n = 0, open = [], done = 0;
+  T.sort((a, b) => a.te - b.te || (a.sym < b.sym ? -1 : 1)); if (!s.perDay && !s.maxOpen && !s.dayLoss && !s.dayGain) return { T, cut: 0, X: [] };
+  const R = [], X = []; let day = -1, n = 0, open = [], done = 0;
   for (const t of T) { const d = FX.dayOf(t.te); if (d !== day) { day = d; n = 0; done = 0; open = open.filter(x => x.tx > t.te); }
     for (const x of open) if (x.tx <= t.te && FX.dayOf(x.tx) === d) done += x.net; open = open.filter(x => x.tx > t.te);
-    if (s.perDay && n >= s.perDay || s.maxOpen && open.length >= s.maxOpen || s.dayLoss && done <= -s.dayLoss || s.dayGain && done >= s.dayGain) continue; R.push(t); open.push(t); n++; }
-  return { T: R, cut: T.length - R.length };
+    if (s.perDay && n >= s.perDay || s.maxOpen && open.length >= s.maxOpen || s.dayLoss && done <= -s.dayLoss || s.dayGain && done >= s.dayGain) { X.push([t.te, t.side, s.perDay && n >= s.perDay ? 'Trades per day limit reached' : s.maxOpen && open.length >= s.maxOpen ? 'Too many open trades' : 'Day loss or profit limit reached', t.sym]); continue; } R.push(t); open.push(t); n++; }
+  return { T: R, cut: T.length - R.length, X };
 };
 
 /* ---------- results ---------- */
